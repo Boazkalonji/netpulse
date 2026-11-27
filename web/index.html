@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NetPulse — Infrastructure Monitor</title>
+    <style>
+        :root {
+            --bg-dark: #0f172a;
+            --card-bg: #1e293b;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --green: #10b981;
+            --yellow: #f59e0b;
+            --red: #ef4444;
+            --border: #334155;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body { background-color: var(--bg-dark); color: var(--text-main); padding: 2rem; }
+        header {
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 1px solid var(--border); padding-bottom: 1.5rem; margin-bottom: 2rem;
+        }
+        .logo { font-size: 1.5rem; font-weight: 700; letter-spacing: 1px; }
+        .logo span { color: var(--green); }
+        .live-badge {
+            display: flex; align-items: center; gap: 8px; font-size: 0.85rem;
+            background: rgba(16, 185, 129, 0.1); color: var(--green);
+            padding: 6px 12px; border-radius: 20px; border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+        .dot { width: 8px; height: 8px; background: var(--green); border-radius: 50%; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }
+
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 1.5rem; }
+        .card {
+            background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px;
+            padding: 1.5rem;
+        }
+        .card.down { border-color: var(--red); background: linear-gradient(180deg, rgba(239,68,68,0.08) 0%, var(--card-bg) 100%); }
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; gap: 8px; }
+        .agent-name { font-size: 1rem; font-weight: 600; word-break: break-all; }
+        .status-pill { padding: 4px 10px; border-radius: 6px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; white-space: nowrap; }
+        .status-up { background: rgba(16, 185, 129, 0.2); color: var(--green); }
+        .status-down { background: rgba(239, 68, 68, 0.2); color: var(--red); }
+
+        .metric { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 0.88rem; }
+        .metric-label { color: var(--text-muted); }
+        .metric-val { font-weight: 600; }
+        .ssl-ok { color: var(--green); }
+        .ssl-warn { color: var(--yellow); }
+
+        .bar-group { margin-top: 12px; }
+        .bar-header { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 4px; }
+        .bar-bg { width: 100%; height: 8px; background: #0f172a; border-radius: 4px; overflow: hidden; }
+        .bar-fill { height: 100%; background: var(--green); transition: width 0.4s ease; }
+        .bar-fill.warn { background: var(--yellow); }
+        .bar-fill.crit { background: var(--red); }
+
+        .proc-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+        .proc-title { font-size: 0.78rem; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; letter-spacing: 0.5px; }
+        .proc-item { display: flex; justify-content: space-between; font-size: 0.82rem; padding: 3px 0; color: #cbd5e1; }
+        .proc-ram { color: var(--yellow); font-weight: 600; }
+
+        .error-box { margin-top: 12px; padding: 8px; background: rgba(239, 68, 68, 0.15); color: #fca5a5; border-radius: 6px; font-size: 0.8rem; }
+        .empty { text-align: center; color: var(--text-muted); grid-column: 1 / -1; padding: 4rem; }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="logo">NET<span>PULSE</span> // MONITOR</div>
+        <div class="live-badge"><div class="dot"></div> Temps réel (2s)</div>
+    </header>
+
+    <div id="agents-grid" class="grid">
+        <div class="empty">En attente de connexion d'un agent sur le port :8443...</div>
+    </div>
+
+    <script>
+        function classeCouleur(pct) {
+            if (pct >= 85) return 'crit';
+            if (pct >= 65) return 'warn';
+            return '';
+        }
+
+        async function chargerAgents() {
+            try {
+                const res = await fetch('/api/agents');
+                const agents = await res.json();
+                const grid = document.getElementById('agents-grid');
+                const liste = Object.values(agents).sort((a, b) => a.agent_id.localeCompare(b.agent_id));
+
+                if (liste.length === 0) {
+                    grid.innerHTML = '<div class="empty">Aucun agent enregistré pour le moment.</div>';
+                    return;
+                }
+
+                grid.innerHTML = liste.map(agent => {
+                    const estEnLigne = agent.en_ligne;
+                    const heure = new Date(agent.horodatage).toLocaleTimeString();
+                    const cpu = (agent.cpu_pourcent || 0).toFixed(1);
+                    const ram = (agent.ram_pourcent || 0).toFixed(1);
+
+                    const httpInfo = agent.code_http > 0
+                        ? `<div class="metric"><span class="metric-label">Statut HTTP</span><span class="metric-val">HTTP ${agent.code_http}</span></div>`
+                        : `<div class="metric"><span class="metric-label">Protocole</span><span class="metric-val">TCP Socket</span></div>`;
+
+                    const sslInfo = agent.jours_avant_ssl >= 0
+                        ? `<div class="metric"><span class="metric-label">Certificat SSL</span><span class="metric-val ${agent.jours_avant_ssl < 15 ? 'ssl-warn' : 'ssl-ok'}">Expire dans ${agent.jours_avant_ssl} j</span></div>`
+                        : '';
+
+                    const procsHtml = (agent.top_processus || []).map(p => `
+                        <div class="proc-item">
+                            <span>${p.nom}</span>
+                            <span class="proc-ram">${p.ram_pourcent.toFixed(1)}% RAM</span>
+                        </div>
+                    `).join('');
+
+                    return `
+                        <div class="card ${estEnLigne ? '' : 'down'}">
+                            <div class="card-header">
+                                <div class="agent-name">${agent.cible}</div>
+                                <span class="status-pill ${estEnLigne ? 'status-up' : 'status-down'}">
+                                    ${estEnLigne ? 'EN LIGNE' : 'HORS LIGNE'}
+                                </span>
+                            </div>
+                            ${httpInfo}
+                            ${sslInfo}
+                            <div class="metric">
+                                <span class="metric-label">Latence</span>
+                                <span class="metric-val">${estEnLigne ? agent.latence_ms + ' ms' : '—'}</span>
+                            </div>
+                            <div class="metric">
+                                <span class="metric-label">Dernier signal</span>
+                                <span class="metric-val">${heure}</span>
+                            </div>
+
+                            <div class="bar-group">
+                                <div class="bar-header"><span>CPU Machine</span><span>${cpu}%</span></div>
+                                <div class="bar-bg"><div class="bar-fill ${classeCouleur(cpu)}" style="width: ${cpu}%"></div></div>
+                            </div>
+
+                            <div class="bar-group">
+                                <div class="bar-header"><span>Mémoire RAM</span><span>${ram}%</span></div>
+                                <div class="bar-bg"><div class="bar-fill ${classeCouleur(ram)}" style="width: ${ram}%"></div></div>
+                            </div>
+
+                            ${procsHtml ? `
+                                <div class="proc-box">
+                                    <div class="proc-title">Top Applications (RAM)</div>
+                                    ${procsHtml}
+                                </div>
+                            ` : ''}
+
+                            ${!estEnLigne && agent.message_err ? `<div class="error-box">${agent.message_err}</div>` : ''}
+                        </div>
+                    `;
+                }).join('');
+            } catch (e) {
+                console.error("Erreur de récupération:", e);
+            }
+        }
+
+        setInterval(chargerAgents, 2000);
+        chargerAgents();
+    </script>
+</body>
+</html>

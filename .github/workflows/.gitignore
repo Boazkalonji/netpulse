@@ -1,0 +1,10 @@
+
+*.pem
+*.key
+*.crt
+
+
+
+# Bases de données locales éventuelles
+*.db
+*.sqlite
